@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MEN'S SIGNATURE — পেজ লোড হচ্ছে...</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --green: #0b241c;
+        --green-light: #13382c;
+        --gold: #c9a86a;
+        --cream: #f7f6f2;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(
+          circle at top,
+          var(--green-light),
+          var(--green)
+        );
+        color: var(--cream);
+        font-family:
+          "Hind Siliguri",
+          system-ui,
+          -apple-system,
+          sans-serif;
+        padding: 20px;
+        overflow: hidden;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(201, 168, 106, 0.35);
+        backdrop-filter: blur(10px);
+        padding: 36px 28px;
+        text-align: center;
+        position: relative;
+        box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
+        animation: fadeUp 0.5s ease-out forwards;
+      }
+
+      .card::before,
+      .card::after {
+        content: "";
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        border-color: var(--gold);
+        border-style: solid;
+      }
+
+      .card::before {
+        top: 10px;
+        left: 10px;
+        border-width: 1.5px 0 0 1.5px;
+      }
+
+      .card::after {
+        bottom: 10px;
+        right: 10px;
+        border-width: 0 1.5px 1.5px 0;
+      }
+
+      .icon-wrap {
+        width: 72px;
+        height: 72px;
+        margin: 0 auto 18px;
+        border-radius: 50%;
+        background: rgba(201, 168, 106, 0.12);
+        border: 1px solid rgba(201, 168, 106, 0.45);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        animation: floatIcon 2.6s ease-in-out infinite;
+      }
+
+      .pulse-ring {
+        position: absolute;
+        inset: -6px;
+        border-radius: 50%;
+        border: 1px solid var(--gold);
+        opacity: 0;
+        animation: pulseOut 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+      }
+
+      .icon-wrap svg {
+        width: 32px;
+        height: 32px;
+        stroke: var(--gold);
+        fill: none;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .brand {
+        font-size: 11px;
+        letter-spacing: 0.24em;
+        color: var(--gold);
+        font-weight: 700;
+        margin-bottom: 8px;
+      }
+
+      h1 {
+        font-size: 22px;
+        font-weight: 700;
+        color: #ffffff;
+        margin-bottom: 8px;
+        line-height: 1.35;
+      }
+
+      p {
+        font-size: 14px;
+        color: rgba(247, 246, 242, 0.78);
+        line-height: 1.6;
+        margin-bottom: 24px;
+      }
+
+      .loader-track {
+        width: 100%;
+        height: 3px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+        margin-bottom: 22px;
+      }
+
+      .loader-bar {
+        width: 45%;
+        height: 100%;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          var(--gold),
+          transparent
+        );
+        animation: slideBar 1.2s ease-in-out infinite;
+      }
+
+      .home-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 20px;
+        border: 1px solid var(--gold);
+        color: var(--gold);
+        text-decoration: none;
+        font-size: 13.5px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        transition: all 0.25s ease;
+      }
+
+      .home-btn:hover {
+        background: var(--gold);
+        color: var(--green);
+      }
+
+      @keyframes floatIcon {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-6px);
+        }
+      }
+
+      @keyframes pulseOut {
+        0% {
+          transform: scale(0.95);
+          opacity: 0.75;
+        }
+        100% {
+          transform: scale(1.32);
+          opacity: 0;
+        }
+      }
+
+      @keyframes slideBar {
+        0% {
+          transform: translateX(-120%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+
+      @keyframes fadeUp {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+    </style>
+    <script>
+      (function () {
+        var base = "/signature/";
+        var l = window.location;
+        var path = l.pathname.startsWith(base)
+          ? l.pathname.slice(base.length - 1)
+          : l.pathname;
+        var target =
+          base + "?redirect=" + encodeURIComponent(path + l.search + l.hash);
+
+        setTimeout(function () {
+          l.replace(target);
+        }, 450);
+      })();
+    </script>
+  </head>
+  <body>
+    <div class="card">
+      <div class="icon-wrap" aria-hidden="true">
+        <span class="pulse-ring"></span>
+        <!-- Animated Compass / Storefront SVG Icon -->
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polygon
+            points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"
+          ></polygon>
+        </svg>
+      </div>
+      <div class="brand">MEN'S SIGNATURE</div>
+      <h1>সঠিক পেজে নিয়ে যাওয়া হচ্ছে...</h1>
+      <p>
+        অনুগ্রহ করে একটু অপেক্ষা করুন, আমরা আপনাকে কাঙ্ক্ষিত কালেকশন বা
+        ড্যাশবোর্ডে পৌঁছে দিচ্ছি।
+      </p>
+      <div class="loader-track">
+        <div class="loader-bar"></div>
+      </div>
+      <a href="/signature/" class="home-btn"> স্টোরফ্রন্টে ফিরুন &rarr; </a>
+    </div>
+  </body>
+</html>
