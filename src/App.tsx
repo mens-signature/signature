@@ -1022,9 +1022,16 @@ function AppContent() {
     isLoading,
     loadError,
   } = useStore();
-  const [path, setPath] = useState(() =>
-    stripBasePath(window.location.pathname),
-  );
+  const resolveRoutePath = () => {
+    const params = new URLSearchParams(window.location.search);
+    const redirectTarget = params.get("redirect");
+    if (redirectTarget && redirectTarget.startsWith("/")) {
+      return stripBasePath(redirectTarget);
+    }
+    return stripBasePath(window.location.pathname);
+  };
+
+  const [path, setPath] = useState(() => resolveRoutePath());
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activePolicy, setActivePolicy] = useState<PolicyItemSettings | null>(
@@ -1077,7 +1084,15 @@ function AppContent() {
   );
 
   useEffect(() => {
-    const syncPath = () => setPath(stripBasePath(window.location.pathname));
+    const params = new URLSearchParams(window.location.search);
+    const redirectTarget = params.get("redirect");
+    if (redirectTarget && redirectTarget.startsWith("/")) {
+      const normalized = stripBasePath(redirectTarget);
+      setPath(normalized);
+      window.history.replaceState({}, "", withBasePath(normalized));
+    }
+
+    const syncPath = () => setPath(resolveRoutePath());
     window.addEventListener("popstate", syncPath);
     return () => window.removeEventListener("popstate", syncPath);
   }, []);
