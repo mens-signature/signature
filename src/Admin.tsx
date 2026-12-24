@@ -1,4 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   Activity,
   ArrowLeft,
@@ -36,6 +42,8 @@ import {
   DEFAULT_SOCIAL_LINKS,
   DEFAULT_STOREFRONT_SETTINGS,
   uploadBrandLogoFile,
+  uploadStoreImageFile,
+  removeUnusedStoreImages,
   useStore,
 } from "./store";
 import type {
@@ -949,7 +957,7 @@ export function AdminPage({ onStorefront }: { onStorefront: () => void }) {
       documentElement.style.overflow = prevHtmlOverflow;
       window.scrollTo(0, scrollY);
     };
-  }, [priceCalcModal, productModal, categoryModal]);
+  }, [priceCalcModal, productModal, categoryModal, Boolean(editingOrder)]);
 
   const lowStock = products.filter(
     (product) =>
@@ -1837,16 +1845,137 @@ function ArrowRightIcon() {
   return <ArrowUpRight size={14} />;
 }
 
+// আপলোড করা হলেও সেভ না করা (বা বদলে ফেলা) ছবি ফর্ম বন্ধ হলে মুছে দেয়
+function useUnsavedUploadCleanup() {
+  const uploaded = useRef(new Set<string>());
+  const submitted = useRef(new Set<string>());
+  const closed = useRef(false);
+
+  const flush = useCallback(() => {
+    void removeUnusedStoreImages(
+      [...uploaded.current].filter((url) => !submitted.current.has(url)),
+    );
+  }, []);
+
+  const track = useCallback((url: string) => {
+    if (!url) return;
+    uploaded.current.add(url);
+    // ফর্ম বন্ধ হওয়ার পর আপলোড শেষ হলে সাথে সাথেই মুছে ফেলা
+    if (closed.current) void removeUnusedStoreImages([url]);
+  }, []);
+
+  // সেভ করতে পাঠানো ছবি মোছা হবে না
+  const keep = useCallback((...urls: string[]) => {
+    urls.forEach((url) => submitted.current.add(url.trim()));
+  }, []);
+
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      flush();
+    };
+  }, [flush]);
+
+  return { track, keep, flush };
+}
+
+function ImageUploadControls({
+  imageUrl,
+  previewAlt,
+  onChange,
+  onBusyChange,
+  showThumbnail = false,
+  maxSide = 1920,
+}: {
+  maxSide?: number;
+  showThumbnail?: boolean;
+  imageUrl: string;
+  previewAlt: string;
+  onChange: (url: string) => void;
+  onBusyChange: (delta: 1 | -1) => void;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const url = imageUrl.trim();
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "10px",
+        flexWrap: "wrap",
+        marginTop: "8px",
+      }}
+    >
+      <input
+        type="file"
+        accept="image/*"
+        aria-label={`${previewAlt} আপলোড`}
+        disabled={uploading}
+        onChange={async (e) => {
+          const input = e.target;
+          const file = input.files?.[0];
+          if (!file) return;
+          setUploading(true);
+          onBusyChange(1);
+          try {
+            onChange(await uploadStoreImageFile(file, maxSide));
+          } catch (err) {
+            console.error("Image upload failed:", err);
+            alert(err instanceof Error ? err.message : "ছবি আপলোড করা যায়নি।");
+          } finally {
+            setUploading(false);
+            onBusyChange(-1);
+            input.value = "";
+          }
+        }}
+      />
+      {uploading && <small role="status">আপলোড হচ্ছে...</small>}
+      {url && (
+        <>
+          {showThumbnail && (
+            <img
+              src={url}
+              alt={previewAlt}
+              style={{
+                width: "56px",
+                height: "56px",
+                objectFit: "cover",
+                borderRadius: "6px",
+                border: "1px solid #dce3de",
+                background: "#ffffff",
+              }}
+            />
+          )}
+          <button
+            type="button"
+            className="button-outline"
+            disabled={uploading}
+            onClick={() => onChange("")}
+          >
+            ছবি সরান
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function BannerFieldsBlock({
   heading,
   badge,
   banner,
   onChange,
+  onImageUpload,
+  onBusyChange,
 }: {
   heading: string;
   badge: string;
   banner: MidBannerSettings;
   onChange: (next: MidBannerSettings) => void;
+  onImageUpload: (url: string) => void;
+  onBusyChange: (delta: 1 | -1) => void;
 }) {
   return (
     <div className="stock-editor" style={{ marginTop: "10px" }}>
@@ -1919,6 +2048,12 @@ function BannerFieldsBlock({
           />
         </div>
       )}
+      <ImageUploadControls
+        imageUrl={banner.image}
+        previewAlt={`${heading} ছবি`}
+        onChange={onImageUpload}
+        onBusyChange={onBusyChange}
+      />
     </div>
   );
 }
@@ -1936,6 +2071,9 @@ function StorefrontEditorPanel({
     ensureEditableStorefrontDraft(settings),
   );
   const [saving, setSaving] = useState(false);
+  const [uploads, setUploads] = useState(0);
+  const changeUploads = (delta: 1 | -1) => setUploads((n) => n + delta);
+  const { track, keep, flush } = useUnsavedUploadCleanup();
 
   useEffect(() => {
     setDraft(ensureEditableStorefrontDraft(settings));
@@ -1959,7 +2097,14 @@ function StorefrontEditorPanel({
     event.preventDefault();
     setSaving(true);
     try {
+      keep(
+        draft.heroImage,
+        draft.banner01.image,
+        draft.banner02.image,
+        draft.banner03.image,
+      );
       await onSave(ensureEditableStorefrontDraft(draft));
+      flush();
     } finally {
       setSaving(false);
     }
@@ -2011,7 +2156,7 @@ function StorefrontEditorPanel({
           <button
             type="button"
             className="button-outline"
-            disabled={saving}
+            disabled={saving || uploads > 0}
             onClick={() =>
               setDraft(
                 ensureEditableStorefrontDraft(DEFAULT_STOREFRONT_SETTINGS),
@@ -2024,7 +2169,7 @@ function StorefrontEditorPanel({
             type="submit"
             form="storefront-settings-form"
             className="button-green"
-            disabled={saving}
+            disabled={saving || uploads > 0}
           >
             <Check size={16} />{" "}
             {saving ? "সংরক্ষণ হচ্ছে..." : "পরিবর্তন সংরক্ষণ করুন"}
@@ -2200,6 +2345,15 @@ function StorefrontEditorPanel({
               />
             </div>
           )}
+          <ImageUploadControls
+            imageUrl={draft.heroImage}
+            previewAlt="হিরো ব্যানার ছবি"
+            onChange={(url) => {
+              track(url);
+              setDraft((prev) => ({ ...prev, heroImage: url }));
+            }}
+            onBusyChange={changeUploads}
+          />
           <div className="form-grid-2" style={{ marginTop: "8px" }}>
             <label>
               হিরো উপরের ছোট লেখা (Eyebrow)
@@ -2433,18 +2587,42 @@ function StorefrontEditorPanel({
             badge="ছবি, টেক্সট ও অ্যারো লিংক"
             banner={draft.banner01}
             onChange={(next) => setDraft({ ...draft, banner01: next })}
+            onImageUpload={(url) => {
+              track(url);
+              setDraft((prev) => ({
+                ...prev,
+                banner01: { ...prev.banner01, image: url },
+              }));
+            }}
+            onBusyChange={changeUploads}
           />
           <BannerFieldsBlock
             heading="মিড-সেকশন ব্যানার ০২"
             badge="ছবি, টেক্সট ও অ্যারো লিংক"
             banner={draft.banner02}
             onChange={(next) => setDraft({ ...draft, banner02: next })}
+            onImageUpload={(url) => {
+              track(url);
+              setDraft((prev) => ({
+                ...prev,
+                banner02: { ...prev.banner02, image: url },
+              }));
+            }}
+            onBusyChange={changeUploads}
           />
           <BannerFieldsBlock
             heading="মিড-সেকশন ব্যানার ০৩"
             badge="ছবি, টেক্সট ও অ্যারো লিংক"
             banner={draft.banner03}
             onChange={(next) => setDraft({ ...draft, banner03: next })}
+            onImageUpload={(url) => {
+              track(url);
+              setDraft((prev) => ({
+                ...prev,
+                banner03: { ...prev.banner03, image: url },
+              }));
+            }}
+            onBusyChange={changeUploads}
           />
         </div>
 
@@ -2779,7 +2957,7 @@ function StorefrontEditorPanel({
           <button
             type="button"
             className="button-outline"
-            disabled={saving}
+            disabled={saving || uploads > 0}
             onClick={() =>
               setDraft(
                 ensureEditableStorefrontDraft(DEFAULT_STOREFRONT_SETTINGS),
@@ -2788,7 +2966,11 @@ function StorefrontEditorPanel({
           >
             <RotateCcw size={15} /> ডিফল্টে ফেরান
           </button>
-          <button type="submit" className="button-green" disabled={saving}>
+          <button
+            type="submit"
+            className="button-green"
+            disabled={saving || uploads > 0}
+          >
             <Check size={16} />{" "}
             {saving ? "সংরক্ষণ হচ্ছে..." : "পরিবর্তন সংরক্ষণ করুন"}
           </button>
@@ -3230,7 +3412,7 @@ function ProductEditor({
   categories,
   products,
   onClose,
-  onSave,
+  onSave: submitProduct,
 }: {
   product: Product | null;
   categories: Category[];
@@ -3263,6 +3445,13 @@ function ProductEditor({
   const [image, setImage] = useState(
     product?.image ?? products[0]?.image ?? "",
   );
+
+  const [uploads, setUploads] = useState(0);
+  const { track, keep } = useUnsavedUploadCleanup();
+  const onSave = (next: Product) => {
+    keep(next.image);
+    submitProduct(next);
+  };
 
   const [isFreeSize, setIsFreeSize] = useState(initialIsFreeSize);
   const [freeSizeStock, setFreeSizeStock] = useState<number>(
@@ -3703,6 +3892,17 @@ function ProductEditor({
               placeholder="https://..."
             />
           </label>
+          <ImageUploadControls
+            imageUrl={image}
+            previewAlt="পণ্যের ছবি"
+            onChange={(url) => {
+              track(url);
+              setImage(url);
+            }}
+            showThumbnail
+            maxSide={1200}
+            onBusyChange={(delta) => setUploads((n) => n + delta)}
+          />
 
           <div className="stock-editor">
             <div className="stock-editor-title">
@@ -4140,7 +4340,11 @@ function ProductEditor({
             <button type="button" className="button-outline" onClick={onClose}>
               বাতিল
             </button>
-            <button type="submit" className="button-green">
+            <button
+              type="submit"
+              className="button-green"
+              disabled={uploads > 0}
+            >
               <Check size={16} /> সংরক্ষণ করুন
             </button>
           </div>

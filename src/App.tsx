@@ -1379,17 +1379,8 @@ function AppContent() {
     return "";
   };
 
-  if (path === "/admin") {
-    return <AdminPage onStorefront={() => navigate("/")} />;
-  }
-
-  const hideFloatingCart = Boolean(
-    selectedProduct || cartOpen || activePolicy || trackOpen,
-  );
-  const fixedPillWidth = "96px";
-  const sf = storefrontSettings;
   useEffect(() => {
-    const logoUrl = sf.brandLogoUrl?.trim();
+    const logoUrl = storefrontSettings.brandLogoUrl?.trim();
     if (!logoUrl) return;
 
     let linkEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -1399,7 +1390,17 @@ function AppContent() {
       document.head.appendChild(linkEl);
     }
     linkEl.href = logoUrl;
-  }, [sf.brandLogoUrl]);
+  }, [storefrontSettings.brandLogoUrl]);
+
+  if (path === "/admin") {
+    return <AdminPage onStorefront={() => navigate("/")} />;
+  }
+
+  const hideFloatingCart = Boolean(
+    selectedProduct || cartOpen || activePolicy || trackOpen,
+  );
+  const fixedPillWidth = "96px";
+  const sf = storefrontSettings;
   const activeHeroImage = sf.heroImage.trim();
   const visibleSocialLinks = (sf.socialLinks ?? []).filter(
     (item) => item.enabled && item.url.trim().length > 0,
