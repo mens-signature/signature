@@ -695,6 +695,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           product.priceVariants &&
           Object.keys(product.priceVariants).length > 0,
         );
+        const previousImage = products.find(
+          (item) => item.id === product.id,
+        )?.image;
         const { error } = await supabase.from("products").upsert(
           {
             id: product.id,
@@ -716,6 +719,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           { onConflict: "id" },
         );
         if (error) throw error;
+        if (previousImage && previousImage !== product.image) {
+          await removeUnusedStoreImages([previousImage]);
+        }
         await refreshCatalog();
       },
       deleteProduct: async (id) => {
@@ -796,6 +802,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           { onConflict: "id" },
         );
         if (error) throw error;
+        const imagesOf = (settings: StorefrontSettings) =>
+          [
+            settings.heroImage,
+            settings.banner01?.image,
+            settings.banner02?.image,
+            settings.banner03?.image,
+          ].filter((url): url is string => Boolean(url));
+        const kept = new Set(imagesOf(normalized));
+        await removeUnusedStoreImages(
+          imagesOf(storefrontSettings).filter((url) => !kept.has(url)),
+        );
         await refreshCatalog();
       },
       addToCart: (productId, size, quantity = 1) => {
@@ -1011,6 +1028,133 @@ export async function uploadBrandLogoFile(file: File): Promise<string> {
   }
 
   return data.publicUrl;
+}
+
+const STORE_IMAGE_FOLDER = "banners_products";
+
+// আপলোডের আগে ব্রাউজারেই ছবি ছোট করা হয় (লম্বা দিক সর্বোচ্চ maxSide px)
+async function shrinkImage(file: File, maxSide: number): Promise<File> {
+  // GIF (অ্যানিমেশন) ও SVG (ভেক্টর) যেমন আছে তেমনই থাকবে
+  if (file.type === "image/gif" || file.type === "image/svg+xml") return file;
+
+  const bitmap = await createImageBitmap(file, {
+    imageOrientation: "from-image",
+  }).catch(() => null);
+  if (!bitmap) return file;
+
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) {
+    bitmap.close();
+    return file;
+  }
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+
+  const toBlob = (type: string) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));
+
+  let blob = await toBlob("image/webp");
+  // যে ব্রাউজার WebP বানাতে পারে না: PNG হলে PNG (স্বচ্ছতা থাকে), নাহলে JPEG
+  if (blob?.type !== "image/webp") {
+    blob = await toBlob(file.type === "image/png" ? "image/png" : "image/jpeg");
+  }
+  // ছোট না করে শুধু রূপান্তরে ফাইল বড় হলে আসলটাই ভালো
+  if (!blob || (scale === 1 && blob.size >= file.size)) return file;
+
+  const ext = blob.type.split("/")[1].replace("jpeg", "jpg");
+  const baseName = file.name.replace(/\.[^.]*$/, "") || "image";
+  return new File([blob], `${baseName}.${ext}`, { type: blob.type });
+}
+
+export async function uploadStoreImageFile(
+  file: File,
+  maxSide: number,
+): Promise<string> {
+  if (!supabase) {
+    throw new Error("Supabase project সেটআপ করা হয়নি।");
+  }
+
+  const image = await shrinkImage(file, maxSide);
+  const dotIndex = image.name.lastIndexOf(".");
+  const ext =
+    image.name
+      .slice(dotIndex + 1)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "") || "jpg";
+  const baseName = image.name
+    .slice(0, dotIndex === -1 ? undefined : dotIndex)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const filePath = `${STORE_IMAGE_FOLDER}/${baseName || "image"}-${Date.now()}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from(BRAND_LOGO_BUCKET)
+    .upload(filePath, image, {
+      cacheControl: "31536000",
+      contentType: image.type || undefined,
+    });
+  if (error) throw error;
+
+  const { data } = supabase.storage
+    .from(BRAND_LOGO_BUCKET)
+    .getPublicUrl(filePath);
+  if (!data?.publicUrl) {
+    throw new Error("আপলোড হওয়া ছবির পাবলিক লিংক পাওয়া যায়নি।");
+  }
+  return data.publicUrl;
+}
+
+// banners_products/ ফোল্ডারের যে ছবিগুলো আর কোথাও ব্যবহার হচ্ছে না, সেগুলো মুছে ফেলে।
+// বাইরের লিংক ও logos/ ফোল্ডারে হাত দেয় না। যাচাই করতে না পারলে কিছুই মোছে না।
+export async function removeUnusedStoreImages(urls: string[]): Promise<void> {
+  if (!supabase || !urls.length) return;
+  try {
+    const prefix = supabase.storage
+      .from(BRAND_LOGO_BUCKET)
+      .getPublicUrl(`${STORE_IMAGE_FOLDER}/x`)
+      .data.publicUrl.slice(0, -1);
+    const candidates = [...new Set(urls)].filter((url) =>
+      url.startsWith(prefix),
+    );
+    if (!candidates.length) return;
+
+    const [productResult, orderResult, settingsResult] = await Promise.all([
+      supabase.from("products").select("image").in("image", candidates),
+      supabase.from("order_items").select("image").in("image", candidates),
+      supabase.from("storefront_settings").select("settings"),
+    ]);
+    const failed =
+      productResult.error ?? orderResult.error ?? settingsResult.error;
+    if (failed) throw failed;
+
+    const usedImages = new Set(
+      [...(productResult.data ?? []), ...(orderResult.data ?? [])].map(
+        (row) => row.image as string,
+      ),
+    );
+    const settingsText = JSON.stringify(settingsResult.data ?? []);
+    const paths = candidates
+      .filter((url) => !usedImages.has(url) && !settingsText.includes(url))
+      .map((url) => `${STORE_IMAGE_FOLDER}/${url.slice(prefix.length)}`);
+    if (!paths.length) return;
+
+    const { data, error } = await supabase.storage
+      .from(BRAND_LOGO_BUCKET)
+      .remove(paths);
+    if (error) throw error;
+    if ((data?.length ?? 0) < paths.length) {
+      console.warn("কিছু পুরোনো ছবি মোছা যায়নি। Storage policy যাচাই করুন।");
+    }
+  } catch (error) {
+    // ছবি মুছতে না পারলেও মূল সংরক্ষণ আটকাবে না
+    console.error("Old image cleanup failed:", error);
+  }
 }
 
 export function useStore() {
