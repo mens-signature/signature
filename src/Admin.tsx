@@ -1442,6 +1442,15 @@ export function AdminPage({ onStorefront }: { onStorefront: () => void }) {
           )}
           {section === "categories" && (
             <CategoriesPanel
+              onCopyLink={(category) => {
+                const baseUrl = `${window.location.origin}${import.meta.env.BASE_URL}`;
+                const url = `${baseUrl}?category=${encodeURIComponent(category.id)}`;
+
+                void navigator.clipboard
+                  .writeText(url)
+                  .then(() => flash("ক্যাটাগরির ডাইরেক্ট লিংক কপি হয়েছে"))
+                  .catch(() => flash("লিংক কপি করা যায়নি"));
+              }}
               categories={categories}
               products={products}
               onCreate={() => {
@@ -2986,12 +2995,14 @@ function CategoriesPanel({
   onCreate,
   onEdit,
   onDelete,
+  onCopyLink,
 }: {
   categories: Category[];
   products: Product[];
   onCreate: () => void;
   onEdit: (category: Category) => void;
   onDelete: (category: Category) => void;
+  onCopyLink: (category: Category) => void;
 }) {
   const parents = categories.filter((category) => !category.parentId);
   return (
@@ -3026,6 +3037,17 @@ function CategoriesPanel({
                   সম্পাদনা <ArrowUpRight size={14} />
                 </button>
               </div>
+              {/* ডিলিট বাটনের একই ডিজাইন, নিজের প্রস্থ + ৮px বামে সরানো */}
+              <button
+                type="button"
+                className="category-delete"
+                style={{ transform: "translateX(calc(-100% - 8px))" }}
+                onClick={() => onCopyLink(parent)}
+                title="ক্যাটাগরির লিংক কপি করুন"
+                aria-label="ক্যাটাগরির লিংক কপি করুন"
+              >
+                <Copy size={16} />
+              </button>
               <button
                 className="category-delete"
                 onClick={() => onDelete(parent)}
@@ -3052,6 +3074,15 @@ function CategoriesPanel({
                       aria-label="সাবক্যাটাগরি সম্পাদনা"
                     >
                       সম্পাদনা
+                    </button>
+                    <button
+                      type="button"
+                      className="delete-icon"
+                      onClick={() => onCopyLink(child)}
+                      title="সাবক্যাটাগরির লিংক কপি করুন"
+                      aria-label="সাবক্যাটাগরির লিংক কপি করুন"
+                    >
+                      <Copy size={14} />
                     </button>
                     <button
                       className="delete-icon"

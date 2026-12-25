@@ -1353,6 +1353,29 @@ function AppContent() {
     }
   }, [liveProducts, path]);
 
+  // ?category=<id> লিংকে ঢুকলে All Products-এ সেই ক্যাটাগরি খুলবে
+  const openedCategoryRef = useRef(false);
+
+  useEffect(() => {
+    if (openedCategoryRef.current || path === "/admin" || isLoading) return;
+    const targetId = new URLSearchParams(window.location.search).get(
+      "category",
+    );
+    const target = categories.find((item) => item.id === targetId);
+    if (!target) return;
+
+    openedCategoryRef.current = true;
+    setActiveNav("shop");
+    setSelectedShopCategory(target.parentId ?? target.id);
+    setSelectedShopSubcategory(target.parentId ? target.id : "all");
+    // পেজ সাজানো শেষ হওয়ার জন্য একটু অপেক্ষা করে স্ক্রল
+    window.setTimeout(() => {
+      document
+        .getElementById("shop")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 400);
+  }, [categories, isLoading, path]);
+
   const handleSelectSize = (product: Product, size: string) => {
     setSelectedSize(size);
     const available = product.stock[size] ?? 0;
