@@ -44,6 +44,7 @@ import {
   uploadBrandLogoFile,
   uploadStoreImageFile,
   removeUnusedStoreImages,
+  type CategoryWithImage,
   useStore,
 } from "./store";
 import type {
@@ -1895,7 +1896,7 @@ function ImageUploadControls({
   onChange,
   onBusyChange,
   showThumbnail = false,
-  maxSide = 1920,
+  maxSide = 2560,
 }: {
   maxSide?: number;
   showThumbnail?: boolean;
@@ -3931,7 +3932,7 @@ function ProductEditor({
               setImage(url);
             }}
             showThumbnail
-            maxSide={1200}
+            maxSide={1600}
             onBusyChange={(delta) => setUploads((n) => n + delta)}
           />
 
@@ -4442,6 +4443,11 @@ function CategoryEditor({
 }) {
   const [name, setName] = useState(category?.name ?? "");
   const [subInput, setSubInput] = useState("");
+  const [image, setImage] = useState(
+    (category as CategoryWithImage | null)?.image ?? "",
+  );
+  const [uploads, setUploads] = useState(0);
+  const { track, keep } = useUnsavedUploadCleanup();
   const [newSubcategories, setNewSubcategories] = useState<string[]>([]);
   const isEditingSubcategory = Boolean(category?.parentId);
   const existingChildren =
@@ -4482,12 +4488,15 @@ function CategoryEditor({
     const pendingSubs = !isEditingSubcategory
       ? [...newSubcategories, ...(subInput.trim() ? [subInput.trim()] : [])]
       : [];
+    if (uploads > 0) return;
+    keep(image);
     onSave(
       {
         id,
         name: cleanName,
+        ...(!isEditingSubcategory ? { image: image.trim() } : {}),
         ...(category?.parentId ? { parentId: category.parentId } : {}),
-      },
+      } as CategoryWithImage,
       pendingSubs,
     );
   };
@@ -4520,6 +4529,29 @@ function CategoryEditor({
               placeholder="যেমন: পাঞ্জাবি"
             />
           </label>
+          {!isEditingSubcategory && (
+            <>
+              <label>
+                ক্যাটাগরির আইকন / ছবির লিংক (ঐচ্ছিক)
+                <input
+                  value={image}
+                  onChange={(event) => setImage(event.target.value)}
+                  placeholder="খালি রাখলে প্রথম পণ্যের ছবি আসবে"
+                />
+              </label>
+              <ImageUploadControls
+                imageUrl={image}
+                previewAlt="ক্যাটাগরির ছবি"
+                onChange={(url) => {
+                  track(url);
+                  setImage(url);
+                }}
+                onBusyChange={(delta) => setUploads((n) => n + delta)}
+                showThumbnail
+                maxSide={1600}
+              />
+            </>
+          )}
           {!isEditingSubcategory && (
             <div className="stock-editor">
               <div className="stock-editor-title">
@@ -4587,7 +4619,11 @@ function CategoryEditor({
             <button type="button" className="button-outline" onClick={onClose}>
               বাতিল
             </button>
-            <button className="button-green" type="submit">
+            <button
+              className="button-green"
+              type="submit"
+              disabled={uploads > 0}
+            >
               <Check size={16} /> সংরক্ষণ করুন
             </button>
           </div>

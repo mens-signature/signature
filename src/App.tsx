@@ -39,7 +39,12 @@ import {
   Youtube,
 } from "lucide-react";
 import { AdminPage } from "./Admin";
-import { getProductPriceForSize, useStore, type TrackedOrder } from "./store";
+import {
+  getProductPriceForSize,
+  useStore,
+  type CategoryWithImage,
+  type TrackedOrder,
+} from "./store";
 import type {
   CartLine,
   Customer,
@@ -1950,9 +1955,12 @@ function AppContent() {
           </div>
           <div className="category-cards">
             {rootCategories.map((category, index) => {
-              const categoryImage = liveProducts.find(
-                (product) => product.categoryId === category.id,
-              )?.image;
+              // বাছাই করা ছবি, না থাকলে প্রথম পণ্যের ছবি
+              const categoryImage =
+                (category as CategoryWithImage).image ||
+                liveProducts.find(
+                  (product) => product.categoryId === category.id,
+                )?.image;
               const subCount = categories.filter(
                 (item) => item.parentId === category.id,
               ).length;
@@ -2805,7 +2813,8 @@ function ProductModal({
       : Math.min(Math.max(1, selectedQuantity || 1), availableStock);
 
   const rawDescription = product.description || "";
-  const isLongDescription = rawDescription.length > 68;
+  const isLongDescription =
+    rawDescription.length > 68 || rawDescription.includes("\n");
 
   return (
     <div
@@ -3009,14 +3018,13 @@ function ProductModal({
                 isPhone
                   ? {
                       margin: 0,
+                      whiteSpace: "pre-line",
                       fontSize: "11.5px",
                       lineHeight: 1.35,
                       ...(detailsExpanded
                         ? {
-                            display: "-webkit-box",
-                            WebkitLineClamp: 5,
-                            WebkitBoxOrient: "vertical" as const,
-                            overflow: "hidden",
+                            maxHeight: "6.75em",
+                            overflowY: "auto" as const,
                           }
                         : {
                             display: "-webkit-box",
@@ -3027,14 +3035,13 @@ function ProductModal({
                     }
                   : {
                       margin: 0,
+                      whiteSpace: "pre-line",
                       fontSize: "14px",
                       lineHeight: 1.45,
                       ...(detailsExpanded
                         ? {
-                            display: "-webkit-box",
-                            WebkitLineClamp: 6,
-                            WebkitBoxOrient: "vertical" as const,
-                            overflow: "hidden",
+                            maxHeight: "8.7em",
+                            overflowY: "auto" as const,
                           }
                         : {
                             display: "-webkit-box",

@@ -69,7 +69,13 @@ type StoreValue = {
   editOrder: (order: Order) => Promise<void>;
 };
 
-type CategoryRow = { id: string; name: string; parent_id: string | null };
+type CategoryRow = {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  image?: string | null;
+};
+export type CategoryWithImage = Category & { image?: string };
 type SizeGuideData = {
   measurements: string[];
   rows: Record<string, Record<string, string>>;
@@ -484,7 +490,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLoadError("");
       const [categoryResult, productResult, settingsResult] = await Promise.all(
         [
-          supabase.from("categories").select("id,name,parent_id").order("name"),
+          supabase.from("categories").select("*").order("name"),
           supabase
             .from("products")
             .select(
@@ -506,6 +512,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ((categoryResult.data ?? []) as CategoryRow[]).map((row) => ({
           id: row.id,
           name: row.name,
+          ...(row.image ? { image: row.image } : {}),
           ...(row.parent_id ? { parentId: row.parent_id } : {}),
         })),
       );
@@ -735,29 +742,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveCategory: async (category) => {
         if (!supabase || !isAdmin)
           throw new Error("শুধু অনুমোদিত অ্যাডমিন category বদলাতে পারবেন।");
+        const previousImage = (
+          categories.find((item) => item.id === category.id) as
+            | CategoryWithImage
+            | undefined
+        )?.image;
+        const { image } = category as CategoryWithImage;
         const { error } = await supabase.from("categories").upsert(
           {
             id: category.id,
             name: category.name,
             parent_id: category.parentId ?? null,
+            ...(image !== undefined ? { image: image || null } : {}),
           },
           { onConflict: "id" },
         );
         if (error) throw error;
+        if (previousImage && image !== undefined && previousImage !== image) {
+          await removeUnusedStoreImages([previousImage]);
+        }
         await refreshCatalog();
       },
       saveCategoryWithSubcategories: async (category, newSubcategoryNames) => {
         if (!supabase || !isAdmin)
           throw new Error("শুধু অনুমোদিত অ্যাডমিন category বদলাতে পারবেন।");
+        const previousImage = (
+          categories.find((item) => item.id === category.id) as
+            | CategoryWithImage
+            | undefined
+        )?.image;
+        const { image } = category as CategoryWithImage;
         const { error } = await supabase.from("categories").upsert(
           {
             id: category.id,
             name: category.name,
             parent_id: category.parentId ?? null,
+            ...(image !== undefined ? { image: image || null } : {}),
           },
           { onConflict: "id" },
         );
         if (error) throw error;
+        if (previousImage && image !== undefined && previousImage !== image) {
+          await removeUnusedStoreImages([previousImage]);
+        }
 
         const cleanSubs = newSubcategoryNames
           .map((item) => item.trim())
@@ -1042,21 +1069,50 @@ async function shrinkImage(file: File, maxSide: number): Promise<File> {
   }).catch(() => null);
   if (!bitmap) return file;
 
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext("2d");
-  if (!context) {
-    bitmap.close();
-    return file;
+  // লম্বা দিক maxSide-এ নামবে, তবে খাটো দিক ১০৮০px-এর নিচে নামানো হবে না
+  // (নাহলে খুব লম্বা বা চওড়া ছবি স্ক্রিনে টেনে বড় হয়ে ঘোলা দেখায়)
+  const scale = Math.min(
+    1,
+    Math.max(
+      maxSide / Math.max(bitmap.width, bitmap.height),
+      1080 / Math.min(bitmap.width, bitmap.height),
+    ),
+  );
+  const targetWidth = Math.max(1, Math.round(bitmap.width * scale));
+  const targetHeight = Math.max(1, Math.round(bitmap.height * scale));
+
+  const drawResized = (
+    source: CanvasImageSource,
+    width: number,
+    height: number,
+  ) => {
+    const next = document.createElement("canvas");
+    next.width = width;
+    next.height = height;
+    const context = next.getContext("2d");
+    if (!context) return null;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(source, 0, 0, width, height);
+    return next;
+  };
+
+  // একবারে অনেক ছোট না করে ধাপে ধাপে অর্ধেক করলে ছবি পরিষ্কার থাকে
+  let source: CanvasImageSource = bitmap;
+  let width = bitmap.width;
+  let height = bitmap.height;
+  while (width / 2 > targetWidth && height / 2 > targetHeight) {
+    width = Math.round(width / 2);
+    height = Math.round(height / 2);
+    const step = drawResized(source, width, height);
+    if (!step) break;
+    source = step;
   }
-  context.imageSmoothingQuality = "high";
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const canvas = drawResized(source, targetWidth, targetHeight);
   bitmap.close();
+  if (!canvas) return file;
 
   const toBlob = (type: string) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92));
 
   let blob = await toBlob("image/webp");
   // যে ব্রাউজার WebP বানাতে পারে না: PNG হলে PNG (স্বচ্ছতা থাকে), নাহলে JPEG
@@ -1124,13 +1180,18 @@ export async function removeUnusedStoreImages(urls: string[]): Promise<void> {
     );
     if (!candidates.length) return;
 
-    const [productResult, orderResult, settingsResult] = await Promise.all([
-      supabase.from("products").select("image").in("image", candidates),
-      supabase.from("order_items").select("image").in("image", candidates),
-      supabase.from("storefront_settings").select("settings"),
-    ]);
+    const [productResult, orderResult, settingsResult, categoryResult] =
+      await Promise.all([
+        supabase.from("products").select("image").in("image", candidates),
+        supabase.from("order_items").select("image").in("image", candidates),
+        supabase.from("storefront_settings").select("settings"),
+        supabase.from("categories").select("*"),
+      ]);
     const failed =
-      productResult.error ?? orderResult.error ?? settingsResult.error;
+      productResult.error ??
+      orderResult.error ??
+      settingsResult.error ??
+      categoryResult.error;
     if (failed) throw failed;
 
     const usedImages = new Set(
@@ -1138,7 +1199,10 @@ export async function removeUnusedStoreImages(urls: string[]): Promise<void> {
         (row) => row.image as string,
       ),
     );
-    const settingsText = JSON.stringify(settingsResult.data ?? []);
+    const settingsText = JSON.stringify([
+      settingsResult.data ?? [],
+      categoryResult.data ?? [],
+    ]);
     const paths = candidates
       .filter((url) => !usedImages.has(url) && !settingsText.includes(url))
       .map((url) => `${STORE_IMAGE_FOLDER}/${url.slice(prefix.length)}`);
